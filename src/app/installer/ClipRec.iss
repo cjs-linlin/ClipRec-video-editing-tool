@@ -35,6 +35,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 [Files]
 Source: "..\build\ClipRec.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\NativeEditor.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\EditorWarmHost.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\EditorLayout.xaml"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\AudioSettings.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\JsonArray.ps1"; DestDir: "{app}"; Flags: ignoreversion

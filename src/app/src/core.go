@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 type WaveJob struct {
@@ -234,7 +235,13 @@ func runExportWithZoom(ff, input, out string, s []Segment, speed float64, height
 		return err
 	}
 	defer os.Remove(filterPath)
-	args := []string{"-hide_banner", "-loglevel", "error", "-y", "-i", input, "-/filter_complex", filterPath, "-map", "[outv]"}
+	args := []string{"-hide_banner", "-loglevel", "error", "-y"}
+	// Limit filter-graph scheduling for dynamic F2 scale; encoder threading
+	// is unchanged. Other edits retain their existing thread policy.
+	if zoom != nil && len(zoom.Phases) > 0 {
+		args = append(args, "-filter_complex_threads", "1")
+	}
+	args = append(args, "-i", input, "-/filter_complex", filterPath, "-map", "[outv]")
 	if audio {
 		args = append(args, "-map", "[outa]", "-c:a", "aac", "-b:a", "192k")
 	} else {
@@ -267,12 +274,27 @@ type ExportJob struct {
 	Gain     *float64  `json:"gain,omitempty"`
 }
 
-func renderJob(jobPath string) error {
+func renderJob(jobPath string) (renderErr error) {
+	started := time.Now()
+	var job ExportJob
+	timing := struct {
+		Strategy  string `json:"strategy"`
+		ProbeMS   int64  `json:"probeMs"`
+		ProcessMS int64  `json:"processMs"`
+		TotalMS   int64  `json:"totalMs"`
+		Success   bool   `json:"success"`
+	}{Strategy: "render"}
+	defer func() {
+		timing.TotalMS = time.Since(started).Milliseconds()
+		timing.Success = renderErr == nil
+		if data, err := json.Marshal(timing); err == nil {
+			writeExportTiming(jobPath, job.Source, job.Output, data)
+		}
+	}()
 	b, err := os.ReadFile(jobPath)
 	if err != nil {
 		return err
 	}
-	var job ExportJob
 	if err := json.Unmarshal(b, &job); err != nil {
 		return err
 	}
@@ -287,11 +309,22 @@ func renderJob(jobPath string) error {
 	if err != nil || st.IsDir() {
 		return fmt.Errorf("原视频不存在")
 	}
+	if outputInfo, err := os.Stat(job.Output); err == nil && os.SameFile(st, outputInfo) {
+		return errors.New("导出文件不能覆盖原视频")
+	}
 	ff := findProgram("ffmpeg")
 	if ff == "" {
 		return fmt.Errorf("未安装 FFmpeg，请运行 Install-FFmpeg.ps1")
 	}
-	dur := mediaDuration(findProgram("ffprobe"), job.Source)
+	probeStarted := time.Now()
+	media, err := probeExportMedia(findProgram("ffprobe"), job.Source)
+	if err != nil {
+		return err
+	}
+	dur := audioGainNumber(media.Format.Duration)
+	if !finiteZoom(dur) {
+		dur = 0
+	}
 	if err := validateSegments(job.Segments, dur); err != nil {
 		return err
 	}
@@ -313,13 +346,24 @@ func renderJob(jobPath string) error {
 	if err := os.MkdirAll(filepath.Dir(job.Output), 0755); err != nil {
 		return err
 	}
-	audio, err := hasAudio(findProgram("ffprobe"), job.Source)
-	if err != nil {
-		return err
-	}
+	audio := media.hasAudio()
 	zoom, warning := loadVideoZoom(job.Source, findProgram("ffprobe"))
 	if err := writeZoomExportWarning(jobPath, warning); err != nil {
 		return err
 	}
+	if exportIdentitySettings(job, gain, &zoom) && media.originalCompatible(job) {
+		first, probeErr := probeZoomSource(findProgram("ffprobe"), job.Source)
+		if probeErr == nil && first.FirstPTS == 0 {
+			timing.Strategy = "original-copy"
+			timing.ProbeMS = time.Since(probeStarted).Milliseconds()
+			copyStarted := time.Now()
+			err := copyOriginalExport(job.Source, job.Output, st)
+			timing.ProcessMS = time.Since(copyStarted).Milliseconds()
+			return err
+		}
+	}
+	timing.ProbeMS = time.Since(probeStarted).Milliseconds()
+	processStarted := time.Now()
+	defer func() { timing.ProcessMS = time.Since(processStarted).Milliseconds() }()
 	return runExportWithZoom(ff, job.Source, job.Output, job.Segments, job.Speed, job.Height, job.FPS, audio && !job.Mute, job.Crop, &zoom, gain)
 }

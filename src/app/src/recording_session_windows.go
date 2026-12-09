@@ -242,7 +242,11 @@ func (p *nativeRecordingPart) finish(at time.Time, canceled bool) recordingPartR
 			if clock.reason != "" {
 				err = errors.New(clock.reason)
 			} else {
-				err = muxRecordingAudioSources(p.ctx, p.ff, p.probe, p.video, sources, info, clock.firstInput, at)
+				var merged recordingJoinPart
+				merged, err = muxRecordingAudioSourcesInfo(p.ctx, p.ff, p.probe, p.video, sources, info, clock.firstInput, at)
+				if err == nil {
+					info = merged
+				}
 			}
 			if err == nil {
 				p.mu.Lock()
@@ -251,10 +255,6 @@ func (p *nativeRecordingPart) finish(at time.Time, canceled bool) recordingPartR
 					p.retainAudio = true
 				}
 				p.mu.Unlock()
-				info, err = probeRecordingJoinPart(p.ctx, p.probe, p.video)
-				if err != nil {
-					result.warning = errors.Join(result.warning, err)
-				}
 			} else if p.ctx.Err() == nil {
 				p.retainAudio = true
 				result.warning = fmt.Errorf("声音未能合入，原视频和声音临时文件已保留：%w", err)
@@ -373,6 +373,16 @@ func startCapture() {
 		msgbox("正在清理上一次录制，请稍候再录制。")
 		return
 	}
+	if !warmEditors.pause(true) {
+		log.Print("recording start deferred until owned editor warmup retires")
+		return
+	}
+	warmOwnedBySession := false
+	defer func() {
+		if !warmOwnedBySession {
+			warmEditors.releaseRecordingHold()
+		}
+	}()
 	app.ffmpeg, app.ffprobe = findProgram("ffmpeg"), findProgram("ffprobe")
 	if app.ffmpeg == "" || app.ffprobe == "" {
 		msgbox("没有找到 ffmpeg.exe 或 ffprobe.exe。请将它们放在程序目录或 tools 目录中。参见 README。")
@@ -418,6 +428,7 @@ func startCapture() {
 		changed: func() { call(pPostMessage, target, WM_CAPTURE_STARTED, 0, 0) },
 		ended:   func() { call(pPostMessage, target, WM_FINISHED, 0, 0) },
 	})
+	warmOwnedBySession = true // Every subsequent exit is owned by this session.
 	clearOverlay()
 	captureSession, captureBoundPart, captureZoom = s, nil, nil
 	captureLaunchAt, startedAt = time.Now(), time.Now()
@@ -469,6 +480,7 @@ func cancelCapture() {
 	if captureSession == nil || !captureSession.cancel() {
 		return
 	}
+	warmEditors.discard()
 	captureStopping = true
 	refreshRecordingBar(true)
 	retireCaptureTools()
@@ -531,6 +543,7 @@ func finishCaptureSessionUI() {
 		return
 	}
 	if view.phase == recordingSessionCanceled {
+		warmEditors.discard()
 		captureStopping = false
 		captureZoom, captureBoundPart = nil, nil
 		clearOverlay()
@@ -540,6 +553,7 @@ func finishCaptureSessionUI() {
 		return
 	}
 	if view.phase != recordingSessionComplete {
+		warmEditors.discard()
 		captureStopping = false
 		clearOverlay()
 		message := "录制未生成有效视频，请检查录制区域及错误日志。"

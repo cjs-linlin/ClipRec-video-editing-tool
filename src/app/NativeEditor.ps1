@@ -274,8 +274,10 @@ function Sync-EditorAudioGain {
   $script:VolumeLabel.Text=([Math]::Round($script:audioGain*100)).ToString('0',[Globalization.CultureInfo]::InvariantCulture)+'%'
 }
 function Set-EditorMediaSource([string]$path) {
+  Write-EditorStartupTiming 'source-opening'
   $script:Media.Source=[Uri]::new([IO.Path]::GetFullPath($path))
   $script:Media.Pause() # Preroll only; the first Play still belongs to the user.
+  Write-EditorStartupTiming 'source-assigned'
 }
 function Get-EditorAudioResult($result) {
   if($null -eq $result){throw '准备结果为空。'}
@@ -741,9 +743,11 @@ function Set-ExportButtonFeedback([string]$state,[bool]$copy) {
   }
 }
 function Copy-ExportedVideo([string]$path) {
+  $copyWatch=[Diagnostics.Stopwatch]::StartNew()
   $collection=New-Object System.Collections.Specialized.StringCollection
   [void]$collection.Add($path)
   [System.Windows.Clipboard]::SetFileDropList($collection)
+  [Console]::WriteLine('timing: clipboard '+$copyWatch.ElapsedMilliseconds+' ms')
 }
 function Begin-Export([bool]$copy) {
   if($script:duration -le 0 -or $script:audioPreparationPending -or $script:editorClosing){Set-Status '视频还未加载完成。' $true;return}
@@ -756,6 +760,7 @@ function Begin-Export([bool]$copy) {
   Set-ExportButtonFeedback 'busy' $copy
   $script:exportCopy=$copy
   try {
+  $script:exportWatch=[Diagnostics.Stopwatch]::StartNew()
   $stamp=[DateTime]::Now.ToString('yyyyMMdd-HHmmss-fff')
   $script:exportPath=[System.IO.Path]::Combine($script:exportSettings.outputDir,('ClipRec-'+$stamp+'.mp4'))
   $script:exportJob=[System.IO.Path]::Combine([System.IO.Path]::GetTempPath(),('ClipRec-'+[Guid]::NewGuid().ToString('N')+'.json'))
@@ -806,6 +811,8 @@ function Complete-EditorExport {
   $completed=$false
   try {
   $code=$script:exportProcess.ExitCode
+  $timingPath=$script:exportJob+'.timing.json'
+  if([IO.File]::Exists($timingPath)){try{[Console]::WriteLine('timing: export '+[IO.File]::ReadAllText($timingPath))}catch{}}
   if($code -eq 0 -and [System.IO.File]::Exists($script:exportPath)) {
     $action=Get-ExportCompletionAction $true $script:exportCopy $script:exportSettings.openAfterSave
     if ($action -eq 'copy') {
@@ -828,7 +835,8 @@ function Complete-EditorExport {
   }
   } catch {Set-Status ('视频处理失败：'+$_.Exception.Message) $true;$completed=$false}
   finally {
-    foreach($path in @($script:exportJob,($script:exportJob+'.error.txt'),($script:exportJob+'.warning.txt'))){try{[System.IO.File]::Delete($path)}catch{}}
+    if($null -ne $script:exportWatch){[Console]::WriteLine('timing: export-button '+$script:exportWatch.ElapsedMilliseconds+' ms')}
+    foreach($path in @($script:exportJob,($script:exportJob+'.error.txt'),($script:exportJob+'.warning.txt'),($script:exportJob+'.timing.json'))){try{[System.IO.File]::Delete($path)}catch{}}
     try{$script:exportProcess.Dispose()}finally{$script:exportProcess=$null}
     Set-ExportButtonFeedback $(if($completed){'success'}else{'idle'}) $script:exportCopy
   }
@@ -856,6 +864,7 @@ $script:audioPrepareTimer.Interval=[TimeSpan]::FromMilliseconds(125)
 $script:audioPrepareTimer.Add_Tick({Poll-EditorAudioPreparation})
 function Initialize-EditorMedia {
   if($script:editorClosing -or $script:mediaOpenFailed -or $script:mediaInitialized -or -not $script:audioSourceAssigned){return}
+  Write-EditorStartupTiming 'media-opened'
   $script:mediaInitialized=$true
   $script:Media.Pause()
   $script:playing=$false
@@ -868,6 +877,7 @@ function Initialize-EditorMedia {
     $script:positionPresenter.SetZoom($zoom.model,$script:ZoomCanvas)
     $script:zoomInitialized=$true
   }
+  Write-EditorStartupTiming 'zoom-ready'
   Refresh-CropPreview
   $size=[Math]::Round((Get-Item -LiteralPath $VideoPath).Length/1MB,1)
   $script:VideoInfo.Text=('文件：{0}`n分辨率：{1} × {2}`n原始时长：{3}`n大小：{4} MB' -f [IO.Path]::GetFileName($VideoPath),$script:Media.NaturalVideoWidth,$script:Media.NaturalVideoHeight,(Format-Time $script:duration),$size).Replace('`n',"`n")

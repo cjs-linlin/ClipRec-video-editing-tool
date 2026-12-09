@@ -134,47 +134,79 @@ func muxRecordingAudio(ctx context.Context, ff, probe, video string, a *recordin
 }
 
 func muxRecordingAudioSources(ctx context.Context, ff, probe, video string, sources []*recordingAudioCapture, info recordingJoinPart, firstUTC, ended time.Time) error {
+	_, err := muxRecordingAudioSourcesInfo(ctx, ff, probe, video, sources, info, firstUTC, ended)
+	return err
+}
+
+// Return the identity just validated by the mux. The caller must not probe the
+// same unchanged file again solely to recover its post-mux bytes and mtime.
+func muxRecordingAudioSourcesInfo(ctx context.Context, ff, probe, video string, sources []*recordingAudioCapture, info recordingJoinPart, firstUTC, ended time.Time) (recordingJoinPart, error) {
+	fail := recordingJoinPart{}
 	inputs := make([]recordingAudioMuxInput, 0, len(sources))
 	for _, a := range sources {
 		offset, err := a.anchor.videoOffset(firstUTC, ended)
 		if err != nil {
-			return fmt.Errorf("%s：%w", a.source.label(), err)
+			return fail, fmt.Errorf("%s：%w", a.source.label(), err)
 		}
 		inputs = append(inputs, recordingAudioMuxInput{path: a.path, format: a.format, offsetSeconds: offset.Seconds()})
 	}
 	file, err := os.CreateTemp(filepath.Dir(video), ".cliprec-audio-*.mp4")
 	if err != nil {
-		return err
+		return fail, err
 	}
 	stage := file.Name()
 	if err = file.Close(); err != nil {
 		_ = os.Remove(stage)
-		return err
+		return fail, err
 	}
 	defer os.Remove(stage)
 	args, err := recordingAudioSourcesMuxArgs(video, stage, inputs, info.duration, info.source.FirstPTS, info.audio)
 	if err != nil {
-		return err
+		return fail, err
 	}
 	if err = runRecordingAudioCommand(ctx, ff, args...); err != nil {
-		return err
+		return fail, err
 	}
 	validated, err := probeRecordingJoinPart(ctx, probe, stage)
 	if err != nil {
-		return err
+		return fail, err
 	}
 	if !validated.audio || math.Abs(validated.duration-info.duration) > 1e-7 || math.Abs(validated.source.FirstPTS-info.source.FirstPTS) > 1e-7 || validated.source.Width != info.source.Width || validated.source.Height != info.source.Height {
-		return errors.New("声音合入后视频时间或画面参数不一致，已保留原片")
+		return fail, errors.New("声音合入后视频时间或画面参数不一致，已保留原片")
 	}
 	if err = ctx.Err(); err != nil {
-		return err
+		return fail, err
+	}
+	// File.Stat captures the Windows file ID now. os.Stat defers looking up
+	// that ID until SameFile, when the old stage path no longer exists.
+	identityFile, err := os.Open(stage)
+	if err != nil {
+		return fail, err
+	}
+	identity, statErr := identityFile.Stat()
+	err = errors.Join(statErr, identityFile.Close())
+	if err != nil || identity.Size() != validated.source.Bytes || identity.ModTime().UnixNano() != validated.source.ModTimeNanos {
+		return fail, errors.New("声音合入校验后文件已变化，已保留原片")
 	}
 	// On Windows os.Rename replaces an existing ordinary file on the same
 	// volume. The raw remains available until this replacement has succeeded.
 	if err = os.Rename(stage, video); err != nil {
-		return fmt.Errorf("替换含声音片段失败：%w", err)
+		return fail, fmt.Errorf("替换含声音片段失败：%w", err)
 	}
-	return nil
+	return rebindRecordingAudioMetadata(ctx, validated, identity, video)
+}
+
+func rebindRecordingAudioMetadata(ctx context.Context, validated recordingJoinPart, identity os.FileInfo, video string) (recordingJoinPart, error) {
+	fail := recordingJoinPart{}
+	current, err := os.Stat(video)
+	if err != nil || !os.SameFile(identity, current) || current.Size() != validated.source.Bytes || current.ModTime().UnixNano() != validated.source.ModTimeNanos {
+		return fail, errors.New("声音合入替换后文件身份不一致，已保留声音恢复文件")
+	}
+	if err = ctx.Err(); err != nil {
+		return fail, err
+	}
+	validated.video, validated.source.Name = video, filepath.Base(video)
+	return validated, nil
 }
 
 func runRecordingAudioCommand(ctx context.Context, executable string, args ...string) error {

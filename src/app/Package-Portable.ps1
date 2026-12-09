@@ -5,7 +5,7 @@ $output=[IO.Path]::GetFullPath((Join-Path $project 'dist\release'))
 $package=Join-Path $output 'ClipRec'
 # Explicit allowlist: never archive personal recordings, configuration, logs,
 # toolchains, test caches, or unknown files from a previously used output.
-$runtime=@('ClipRec.exe','ClipRec.Interop.dll','ClipRec.ico','NativeEditor.ps1','EditorLayout.xaml','EditorBehavior.ps1','EditorSettings.ps1','EditorPlayback.cs','EditorZoom.cs','EditorZoom.ps1','AudioSettings.ps1','JsonArray.ps1','ClipModel.ps1','CropModel.ps1','Start-ClipRec.cmd','Install-FFmpeg.ps1','assets\demo.mp4','assets\editor-logo.png','tools\ffmpeg.exe','tools\ffprobe.exe','licenses\FFmpeg-GPLv3.txt','licenses\README.txt')
+$runtime=@('ClipRec.exe','ClipRec.Interop.dll','ClipRec.ico','NativeEditor.ps1','EditorWarmHost.ps1','EditorLayout.xaml','EditorBehavior.ps1','EditorSettings.ps1','EditorPlayback.cs','EditorZoom.cs','EditorZoom.ps1','AudioSettings.ps1','JsonArray.ps1','ClipModel.ps1','CropModel.ps1','Start-ClipRec.cmd','Install-FFmpeg.ps1','assets\demo.mp4','assets\editor-logo.png','tools\ffmpeg.exe','tools\ffprobe.exe','licenses\FFmpeg-GPLv3.txt','licenses\README.txt')
 $mapping=@(foreach($relative in $runtime){[pscustomobject]@{source=(Join-Path $appRoot $relative);relative=$relative}})
 $mapping+= [pscustomobject]@{source=(Join-Path $appRoot 'packaging\README.txt');relative='README.txt'}
 foreach($entry in $mapping){if(-not (Test-Path -LiteralPath $entry.source -PathType Leaf)){throw ('Missing runtime file: '+$entry.relative)}}

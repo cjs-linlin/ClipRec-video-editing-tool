@@ -363,12 +363,14 @@ func main() {
 		return
 	}
 	registerWndClass("ClipRecHostV02", syscall.NewCallback(wndProc))
+	defer warmEditors.close()
 	registerWndClass("ClipRecOverlayV02", syscall.NewCallback(wndProc))
 	hostWnd = createWnd("ClipRecHostV02", 0, WS_OVERLAPPEDWINDOW, -1000, -1000, 10, 10, 0)
 	if hostWnd == 0 {
 		msgbox("无法创建窗口")
 		return
 	}
+	call(pSetTimer, hostWnd, editorWarmTimer, 1000, 0)
 	vsx = sysMetric(SM_XVIRTUALSCREEN)
 	vsy = sysMetric(SM_YVIRTUALSCREEN)
 	vsw = sysMetric(SM_CXVIRTUALSCREEN)
@@ -684,6 +686,10 @@ func wndProc(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 		}
 		return 0
 	case WM_TIMER:
+		if hwnd == hostWnd && wparam == editorWarmTimer {
+			updateEditorWarmIdle()
+			return 0
+		}
 		if hwnd == hostWnd && wparam == recordingAnnotationTimer {
 			animateRecordingAnnotations(time.Now())
 			return 0
@@ -717,6 +723,7 @@ func wndProc(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 		}
 	case WM_CLOSE:
 		if hwnd == hostWnd {
+			warmEditors.close()
 			closingForClickFeedback = true
 			if app != nil {
 				app.mu.RLock()
@@ -745,6 +752,7 @@ func wndProc(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 		return 0
 	case WM_DESTROY:
 		if hwnd == hostWnd {
+			warmEditors.close()
 			stopRecordingClickFeedback()
 			cleanupRecordingTools()
 			if captureSession != nil && captureSession.pending() {
@@ -791,6 +799,9 @@ func invalidateSelection(hwnd uintptr, start, end winPoint) {
 	}
 }
 func beginSelection() {
+	if !warmEditors.pause(false) {
+		return
+	}
 	clearOverlay()
 	selecting = false
 	overWnd = createWnd("ClipRecOverlayV02", WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_LAYERED, WS_POPUP|WS_VISIBLE, vsx, vsy, vsw, vsh, 0)
@@ -831,6 +842,7 @@ func showLauncher() {
 		call(pSetForegroundWindow, barWnd)
 		call(pSetFocus, barWnd)
 	}
+	updateEditorWarmIdle()
 }
 func clearFrames() {
 	for _, h := range frameWnds {
@@ -1069,34 +1081,39 @@ func openEditor() bool {
 			args = append(args, "-ReadySignal", readyPath)
 		}
 	}
-	cmd := exec.Command("powershell.exe", args...)
-	hideCommandWindow(cmd)
 	logpath := filepath.Join(app.recordings, "last-editor.log")
-	f, _ := os.Create(logpath)
-	if f != nil {
-		cmd.Stdout = f
-		cmd.Stderr = f
-	}
-	if err := cmd.Start(); err != nil {
+	done, warmed := warmEditors.dispatch(editorWarmRequest{VideoPath: video, OutputDir: outDir, ClipRecExe: exe, ReadySignal: readyPath, EditorConfigPath: filepath.Join(filepath.Dir(app.recordings), "editor-settings.json")}, logpath)
+	if !warmed {
+		cmd := exec.Command("powershell.exe", args...)
+		hideCommandWindow(cmd)
+		f, _ := os.Create(logpath)
 		if f != nil {
-			f.Close()
+			cmd.Stdout, cmd.Stderr = f, f
 		}
-		msgbox("无法打开原生剪辑窗口：" + err.Error())
-		if readyPath != "" {
-			os.Remove(readyPath)
+		if err := cmd.Start(); err != nil {
+			if f != nil {
+				f.Close()
+			}
+			msgbox("无法打开原生剪辑窗口：" + err.Error())
+			if readyPath != "" {
+				os.Remove(readyPath)
+			}
+			return false
 		}
-		return false
+		coldDone := make(chan struct{})
+		done = coldDone
+		go func() {
+			defer close(coldDone)
+			if err := cmd.Wait(); err != nil {
+				log.Printf("native editor exited: %v", err)
+			}
+			if f != nil {
+				f.Close()
+			}
+		}()
+		log.Print("timing: editor dispatch cold")
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if err := cmd.Wait(); err != nil {
-			log.Printf("native editor exited: %v", err)
-		}
-		if f != nil {
-			f.Close()
-		}
-	}()
+	warmEditors.track(done)
 	if captureStopping {
 		go func() {
 			defer func() {
