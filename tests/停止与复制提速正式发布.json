@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-09",
+  "sourceCommit": "52dbab08210e7bda3dfd478e04b41bcadc5dce7c",
+  "branch": "perf/stop-copy-latency",
+  "normalBuild": true,
+  "vcsModified": false,
+  "integratedManualBuild": false,
+  "exeSha256": "07FCAE56A961E90C8B042EEFC20E5A4A1DFAC3ABF37A3C038B157BAC12452FD9",
+  "installedExe": "C:\\Users\\陈俊森\\AppData\\Local\\Programs\\ClipRec\\ClipRec.exe",
+  "runtimeLocationsIdentical": [
+    "installed",
+    "src/app/ClipRec.exe",
+    "src/app/build/ClipRec.exe"
+  ],
+  "verifiedFiles": 26,
+  "changedFiles": 10,
+  "backupRoot": "D:\\AI-Workspace\\.archive\\录剪器-停止复制提速前-20261209-acb0601026164b90b320030aa85e0ebd",
+  "oldProcesses": {
+    "cursorGuard": 32732,
+    "normalExit": true,
+    "main": 32884,
+    "editor": 27564,
+    "forcedKill": false
+  },
+  "formalProcess": {
+    "isolatedProfile": false,
+    "uniqueMain": true,
+    "pid": 28748,
+    "respondingAtStart": true,
+    "warmReadyObserved": true
+  },
+  "preservation": {
+    "recordingLengthAndMtimeUnchanged": true,
+    "configurationCount": 1,
+    "recordingCount": 71,
+    "providedSampleSha256Unchanged": true,
+    "configurationSha256Unchanged": true
+  },
+  "portable": {
+    "verifiedEntries": 26,
+    "personalData": false,
+    "sha256": "CBB4A7BD291D5F40833AA8AFE2F56623F0F148438839BD0BB11F488E7989C51C",
+    "runtimeAllowlistOnly": true,
+    "zipUploadedToGitHub": false,
+    "zip": "dist/release/ClipRec-Windows-x64.zip"
+  },
+  "validation": {
+    "independentFormalCandidate": "passed",
+    "formalCandidateStaAssertions": 14,
+    "vet": "go vet -unsafeptr=false",
+    "firstUseIncrementGoIncludingSubtests": 33,
+    "desktopAutomation": false,
+    "wiringControls": 80,
+    "formalOriginalAndF2OutputsMatchPriorPackage": true,
+    "mainIntegrationGoIncludingSubtests": 111,
+    "formalAudioPreparation": "base/max8; warning empty",
+    "actualStopToFirstFrame": false,
+    "staAssertions": 1022,
+    "newRecordingOrCapture": false,
+    "actualClipboardAndPaste": false
+  },
+  "performanceEvidence": {
+    "actualSourceOrHwndOpenedForBenchmark": false,
+    "nonF2EditedStableImprovementProven": false,
+    "f2OutputBytesIdentical": true,
+    "safeSourceEligibilityMedianAfterMs": 1180.97,
+    "safeSourceEligibilityMedianBeforeMs": 1870.6,
+    "f2Combined20SecondMedianImprovementPercent": 13.5
+  },
+  "sync": {
+    "pushed": true,
+    "configuredOrigin": "https://github.com/cjs-linlin/ClipRec.git",
+    "mergedMain": "52dbab08210e7bda3dfd478e04b41bcadc5dce7c",
+    "remoteMainVerified": "52dbab08210e7bda3dfd478e04b41bcadc5dce7c",
+    "fastForward": true,
+    "forcePush": false,
+    "note": "功能提交已完成同步；本发布记录为后续文档提交，运行包继续对应sourceCommit",
+    "branchDeleted": false,
+    "serverReportedCanonicalRepo": "https://github.com/cjs-linlin/ClipRec-video-editing-tool",
+    "authorization": "用户明确授权正式替换、提交、合并和上传",
+    "remoteChanged": false
+  },
+  "limitations": [
+    "未测Windows10/另一台Windows11物理机",
+    "未测真实首次两次停止到首帧和复制粘贴",
+    "无F2纯剪段/变速/裁剪稳定提速尚未证实"
+  ]
+}
